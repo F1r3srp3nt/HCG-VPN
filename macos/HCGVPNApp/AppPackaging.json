@@ -1,0 +1,38 @@
+{
+  "schema": "hcg-app-packaging/1",
+  "description": "Everything HCG VPN.app needs beyond the SwiftPM product. scripts/build-macos-app.sh reads this file and is the reference implementation; see docs/MACOS-APP.md#packaging-contract.",
+  "product": "HCGVPN",
+  "productId": "hcg.vpn",
+  "bundle": {
+    "displayName": "HCG VPN",
+    "identifier": "com.hakmicapitalgroup.hcgvpn",
+    "infoPlist": "Resources/Info.plist",
+    "minimumMacOS": "13.0"
+  },
+  "prebuild": [
+    {
+      "description": "Build the hcg-vpn helper (Go, cmd/hcg-vpn) as a universal arm64 + x86_64 binary",
+      "requires": ["go >= 1.24"],
+      "workingDirectory": "../..",
+      "command": ["scripts/build-macos-app.sh", "--helper-only", "${HELPERS_DIR}/hcg-vpn"]
+    }
+  ],
+  "helpers": [
+    {
+      "name": "hcg-vpn",
+      "source": "${HELPERS_DIR}/hcg-vpn",
+      "destination": "Contents/Helpers/hcg-vpn",
+      "required": true,
+      "architectures": ["arm64", "x86_64"],
+      "sign": "before-app",
+      "verify": ["version"]
+    }
+  ],
+  "resources": [
+    {
+      "source": "Resources/com.hakmicapitalgroup.hcgvpn.helper.plist",
+      "destination": "Contents/Resources/com.hakmicapitalgroup.hcgvpn.helper.plist",
+      "required": true
+    }
+  ]
+}

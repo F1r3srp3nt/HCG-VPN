@@ -1,0 +1,30 @@
+{
+  "format": "hcg.vpn.diagnostics/1",
+  "generatedAt": "2026-11-27T12:02:12Z",
+  "checks": [
+    {
+      "id": "profile.signature",
+      "title": "Profile signature",
+      "result": "pass",
+      "detail": "verified"
+    },
+    {
+      "id": "tunnel.handshake",
+      "title": "Gateway handshake",
+      "result": "pass",
+      "detail": "last handshake 12s ago"
+    },
+    {
+      "id": "dns.match",
+      "title": "Private DNS",
+      "result": "warn",
+      "detail": "split DNS not applied"
+    },
+    {
+      "id": "hcg-server.identity",
+      "title": "HCG Server",
+      "result": "skip",
+      "detail": "not configured"
+    }
+  ]
+}

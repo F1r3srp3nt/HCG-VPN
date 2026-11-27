@@ -1,0 +1,24 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: test -z "$(gofmt -l .)"
+      - run: go test ./...
+      - name: Cross-compile clients
+        run: |
+          GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/hcg-vpn
+          GOOS=darwin GOARCH=amd64 go build -o /dev/null ./cmd/hcg-vpn
+          GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/hcg-vpnd ./cmd/hcg-vpn
+  # The namespace acceptance suite needs root and a checkout of HCG-Server
+  # (private); run it with: sudo tests/acceptance/run.sh --hcg-server-src ../HCG-Server

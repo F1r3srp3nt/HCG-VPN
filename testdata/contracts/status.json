@@ -1,0 +1,40 @@
+{
+  "format": "hcg.vpn.status/1",
+  "product": "hcg.vpn",
+  "version": "0.1.0-dev",
+  "state": "connected",
+  "detail": "",
+  "workspace": {
+    "id": "unimatch",
+    "name": "Unimatch Collaborators"
+  },
+  "deviceId": "dev_5b0c2f9e1a7d4c33",
+  "interface": "utun7",
+  "addresses": [
+    "10.62.0.2/32"
+  ],
+  "gateway": {
+    "endpoint": "198.51.100.1:51822",
+    "publicKey": "ZkkjHZft9S/dmY7CRXYgbZEj6xJCQDbp6ORLRh/32yE="
+  },
+  "lastHandshakeAt": "2026-11-27T12:02:10Z",
+  "rxBytes": 1234,
+  "txBytes": 5678,
+  "routes": [
+    "10.62.0.1/32",
+    "10.30.0.10/32"
+  ],
+  "dns": {
+    "servers": [
+      "10.62.0.1"
+    ],
+    "matchDomains": [
+      "unimatch.hcg-vpn.internal"
+    ]
+  },
+  "mailRoute": {
+    "active": false,
+    "allowedIPs": []
+  },
+  "updatedAt": "2026-11-27T12:02:11Z"
+}

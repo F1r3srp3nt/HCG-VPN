@@ -1,0 +1,27 @@
+{
+  "contractVersion": "hcg.vpn.gateway/1",
+  "gatewayId": "gw-prod-1",
+  "environment": "production",
+  "publicEndpoint": "vpn.example.invalid",
+  "managementListen": "0.0.0.0:7443",
+  "managementUrl": "https://vpn.example.invalid:7443",
+  "wireguard": {"mode": "kernel", "mtu": 1420},
+  "firewall": {"backend": "nftables", "allowOtherForwarding": false},
+  "authority": {
+    "mode": "hcg-connect",
+    "hcgConnect": {
+      "contractVersion": "hcg.vpn.connect/1",
+      "trustedClients": [],
+      "permissions": {}
+    }
+  },
+  "uem": {"mode": "not-configured"},
+  "resources": [
+    {"name": "hcg-server", "cidr": "10.20.0.10/32", "protocol": "tcp", "ports": [7610, 7620], "purpose": "hcg-server", "classification": "internal"}
+  ],
+  "workspaces": [
+    {"id": "hcg-int", "name": "HCG Internal", "kind": "internal", "orgId": "", "subnet": "10.60.0.0/24", "listenPort": 51820,
+     "dnsDomain": "int.hcg-vpn.internal", "nat": "masquerade", "resources": ["hcg-server"],
+     "dnsRecords": [{"name": "hcg-server", "address": "10.20.0.10"}]}
+  ]
+}

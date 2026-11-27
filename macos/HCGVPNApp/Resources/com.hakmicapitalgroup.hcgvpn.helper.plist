@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd job for the HCG VPN helper (Phase 1, developer installs only).
+
+  Install it by hand, as root, following docs/MACOS-APP.md ("Install the helper"):
+    /Library/PrivilegedHelperTools/hcg-vpn               root:wheel 0755
+    /Library/LaunchDaemons/com.hakmicapitalgroup.hcgvpn.helper.plist   root:wheel 0644
+  The app never installs or starts this job and never asks for an administrator password.
+
+  The helper creates /var/run/hcg-vpn/helper.sock (root, group admin, mode 0660) and writes
+  /Library/Application Support/HCG VPN/status.json. It never logs keys, invitation codes,
+  traffic contents or DNS queries.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.hakmicapitalgroup.hcgvpn.helper</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Library/PrivilegedHelperTools/hcg-vpn</string>
+    <string>helper</string>
+  </array>
+  <key>UserName</key><string>root</string>
+  <key>GroupName</key><string>wheel</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>/var/log/hcg-vpn-helper.log</string>
+  <key>StandardErrorPath</key><string>/var/log/hcg-vpn-helper.log</string>
+</dict>
+</plist>

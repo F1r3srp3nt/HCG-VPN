@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>HCG VPN</string>
+  <key>CFBundleDisplayName</key><string>HCG VPN</string>
+  <key>CFBundleIdentifier</key><string>com.hakmicapitalgroup.hcgvpn</string>
+  <key>CFBundleExecutable</key><string>HCGVPN</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <!-- HCGProductVersion must equal Version in internal/version/version.go (build-macos-app.sh checks it).
+       CFBundleShortVersionString must be numeric for macOS, so the build sets it to the numeric part
+       (0.1.0-dev -> 0.1.0). The build number is set at build time. -->
+  <key>HCGProductVersion</key><string>0.1.0-dev</string>
+  <key>HCGProductID</key><string>hcg.vpn</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticTermination</key><false/>
+  <key>NSSupportsSuddenTermination</key><false/>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.hakmicapitalgroup.hcgvpn.profile</string>
+      <key>UTTypeDescription</key><string>HCG VPN signed profile</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.json</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>hcgvpn</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
+  <key>NSHumanReadableCopyright</key><string>HCG VPN. Development build: ad-hoc signed, not notarized.</string>
+</dict>
+</plist>

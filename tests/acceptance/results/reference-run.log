@@ -1,0 +1,180 @@
+HCG VPN acceptance test — 2026-11-27T10:55:47Z — work dir /tmp/hcg-vpn-acceptance.L184W3
+kernel 6.18.44-fc-v880; go version go1.24.7 linux/amd64
+
+== Build
+HCG VPN 0.1.0-dev (hcg.vpn, hcg.vpn/1)
+HCG Server agent built from /home/user/hcg-server (ff08b00)
+
+== TEST network
+namespaces: hv-gw hv-svc hv-uni hv-mail hv-dhcg hv-duni hv-duni2 hv-rogue
+
+== Private services
+HCG Server running in hv-svc, identity fingerprint B7E6 3911 5167 F805 7027 C0FB C067 FF7E A9D5 CCC0 CB0E 7E09 A67E 6BA0 EB01 8D2C
+
+== Gateway
+  PASS  gateway configuration validates
+HCG VPN gateway gw-test-1 (test environment)
+  management API:          https://198.51.100.1:7443
+  management TLS (SPKI):   7d1fe639af04bff1e920e5e254220d87c10c8859d5a943b1c91ec46349f6d409
+  workspace hcg-int    10.60.0.0/24  port 51820  key ZW9KlxgJo/igMJnQ+K6mHKpanGM7AKE9I+WRWvUG9l8=
+  workspace hcg-dev    10.61.0.0/24  port 51821  key S/lZhL8Vac1LTQGTM0kDAOvHqNO5fhL+qwt4pNHPm2M=
+  workspace unimatch   10.62.0.0/24  port 51822  key WscCgIrOKAx28jzsr/mn3GpiIEuHkWK1DhqBBe2jnQg=
+  keys directory:          /tmp/hcg-vpn-acceptance.L184W3/gw-state/keys (0700, root only)
+  TEST administrator token is stored in /tmp/hcg-vpn-acceptance.L184W3/gw-state/keys/admin-token (never share it)
+
+== Enrollment (per-device keys, single-use invitations, pinned TLS)
+  PASS  enroll dhcg into hcg-int (key generated on the device)
+  PASS  dhcg private key stored with mode 0600
+  PASS  enroll duni into unimatch (key generated on the device)
+  PASS  duni private key stored with mode 0600
+  PASS  enroll duni2 into unimatch (key generated on the device)
+  PASS  duni2 private key stored with mode 0600
+  PASS  a used invitation is refused
+dev_50fb1cf4f0452a89  active   10.62.0.2      linux   bob@unimatch.test            test-duni                    handshake never
+dev_970de37261628c0d  active   10.62.0.3      linux   carol@unimatch.test          test-duni2                   handshake never
+  PASS  gateway state holds no device private key
+
+== Helpers and connection
+  PASS  connect dhcg
+  PASS  connect duni
+  PASS  connect duni2
+  PASS  dhcg handshake completed (state connected)
+  PASS  duni handshake completed (state connected)
+  PASS  duni2 handshake completed (state connected)
+State:      connected
+Detail:     split DNS not applied: systemd-resolved (resolvectl) is not available; private names resolve only when queried at 10.60.0.1
+Workspace:  HCG Internal (hcg-int)
+Interface:  hcgc-dhcg 10.60.0.2/32
+Gateway:    198.51.100.1:51820
+Handshake:  2s ago
+Traffic:    92 B received, 180 B sent
+VPN routes: 10.60.0.1/32, 10.20.0.10/32, 10.20.0.20/32, 10.40.0.10/32 (split tunnel: all other traffic uses your normal connection)
+DNS:        10.60.0.1 for int.hcg-vpn.internal only
+Mail route: 10.40.0.10/32 (active: true)
+
+== 1. Encrypted tunnel between authorized devices
+  PASS  request for a marker URL reached the admin console through the tunnel (HTTP 404)
+  PASS  request visible inside the tunnel interface (decrypted at the gateway)
+  PASS  request content NOT visible on the wire (underlay capture)
+  PASS  underlay carries WireGuard UDP/51820 packets (10)
+  PASS  no private addresses appear in cleartext on the underlay
+        10:55:58.363358 IP 172.31.1.2.49936 > 172.31.1.1.51820: UDP, length 96
+        10:55:58.363708 IP 172.31.1.1.51820 > 172.31.1.2.49936: UDP, length 96
+        10:55:58.363936 IP 172.31.1.2.49936 > 172.31.1.1.51820: UDP, length 96
+
+== 2. Private service access
+  PASS  HCG staff device reaches the admin console
+  PASS  HCG staff device verifies HCG Server identity through the VPN (pinned SPKI + Device Link)
+  PASS  a wrong HCG Server fingerprint is rejected
+  PASS  Unimatch collaborator reaches the Unimatch dev app
+  PASS  least privilege: an ungranted port on a granted host is blocked
+
+== 3. Organization isolation (server-side)
+  PASS  collaborator cannot reach HCG Server
+  PASS  collaborator cannot reach the HCG admin console
+  PASS  HCG Internal device is not granted the Unimatch app
+  PASS  tampered collaborator client still cannot reach HCG Server (gateway drops it)
+  PASS  tampered collaborator client cannot reach the admin console
+  PASS  tampered collaborator client cannot reach the mail server
+  PASS  tampered collaborator client cannot reach an HCG Internal device
+  PASS  peer-to-peer inside the collaborator workspace is denied
+  PASS  gateway firewall counted the dropped packets (0 → 11)
+  PASS  tampered client's allowed traffic still works
+  PASS  configuration granting an administrative system to collaborators is refused
+
+== 4. Unauthorized peer rejection
+  PASS  unknown key cannot reach the Unimatch app
+  PASS  gateway never completed a handshake with the unknown key
+  PASS  exported profile contains no private key
+  PASS  stolen profile with another key is refused by the client helper
+
+== 5. DNS behavior (split DNS, per-workspace, no recursion)
+  PASS  HCG device resolves hcg-server.int.hcg-vpn.internal → 10.20.0.10
+  PASS  collaborator resolves app.unimatch.hcg-vpn.internal → 10.30.0.10
+  PASS  collaborator's DNS refuses HCG internal names
+  PASS  workspace DNS does not recurse for public names (no DNS leak via gateway)
+  PASS  unknown private name → NXDOMAIN
+  PASS  collaborator cannot query another workspace's DNS server
+  PASS  client diagnostics: private DNS answers through the tunnel
+
+== 6. No unintended access to other networks
+  PASS  split tunnel: only private routes use the tunnel
+        [PASS] Profile signature        profile prf_588429e3e0c980fc verified with signing key cd784b3b502c2c0f…
+        [PASS] Tunnel interface         hcgc-dhcg 10.60.0.2/32
+        [PASS] Gateway handshake        last handshake 41s ago
+        [PASS] Gateway endpoint         198.51.100.1:51820 (UDP)
+        [PASS] Split routing            4 private routes use hcgc-dhcg; other traffic uses (no route)
+        [WARN] Private DNS              gateway.int.hcg-vpn.internal → 10.60.0.1; split DNS not applied: systemd-resolved (resolvectl) is not available; private names resolve only when queried at 10.60.0.1
+        [PASS] Management API identity  pinned identity verified
+        [PASS] HCG Server               verified working: identity pinned, Device Link answered (HTTP 400 unsupported_protocol without credentials, as expected)
+  PASS  public destinations do not use the VPN interface
+  PASS  devices cannot reach the gateway's management API through the tunnel
+  PASS  gateway does not route non-VPN traffic into private networks (HCG Server)
+  PASS  gateway does not route non-VPN traffic into private networks (Unimatch app)
+
+== 7. HCG Mail integration (optional status, approved mail route, TLS unchanged)
+  PASS  HCG device: mail server reached through the approved mail route
+  PASS  mail TLS through the VPN with full certificate validation
+  PASS  collaborator: no mail route granted
+  PASS  without HCG VPN, HCG Mail is told to connect directly
+
+== 8. Gateway health monitoring
+  PASS  gateway health: ok
+  PASS  gateway health: HCG Server verified working
+        handshakes: hcgv-hcg-int=1/1, hcgv-hcg-dev=0/0, hcgv-unimatch=2/2
+  PASS  health reports a removed firewall as degraded
+  PASS  gateway restored the isolation firewall automatically
+  PASS  isolation holds again after self-heal
+
+== 9. Device revocation
+  PASS  revoked-to-be device works before revocation
+  PASS  administrator revoked dev_970de37261628c0d
+  PASS  revoked device loses access immediately (existing session)
+  PASS  revoked peer removed from the gateway's WireGuard interface
+  PASS  revoked address removed from the firewall allow set
+  PASS  other devices in the workspace keep working
+
+== 10. Reconnection
+  PASS  disconnect
+  PASS  tunnel interface removed on disconnect
+  PASS  status: disconnected
+  PASS  no private access while disconnected
+  PASS  status file for other apps updated
+  PASS  reconnect
+  PASS  reconnected (handshake)
+  PASS  private access restored after reconnect
+
+== 11. Gateway restart recovery
+  PASS  gateway process exited on SIGTERM (pid 26799)
+  PASS  gateway shut down cleanly
+  PASS  tunnel interfaces gone while the gateway is down
+  PASS  no access while the gateway is down
+  PASS  new gateway process started and restored state from disk (pid 18875)
+  PASS  client recovered without any action on the device
+  PASS  collaborator recovered too
+  PASS  revocation persisted across the restart
+  PASS  isolation persisted across the restart
+
+== 12. Collaborator removal
+        {
+          "revokedDevices": [
+            "dev_50fb1cf4f0452a89"
+          ]
+        }
+  PASS  removed collaborator loses access immediately
+        dev_50fb1cf4f0452a89  revoked  10.62.0.2      linux   bob@unimatch.test            test-duni                    handshake never
+        dev_970de37261628c0d  revoked  10.62.0.3      linux   carol@unimatch.test          test-duni2                   handshake never
+        10:55:51 system gateway.started  gw-test-1
+        10:55:52 local-admin invitation.created hcg-int inv_f2cc9ddb30118115
+        10:55:52 alice@hcg.test device.enrolled hcg-int dev_76d681f6f27a0f2c
+        10:55:52 local-admin invitation.created unimatch inv_7ba17e356ceab129
+        10:55:53 bob@unimatch.test device.enrolled unimatch dev_50fb1cf4f0452a89
+        10:55:53 local-admin invitation.created unimatch inv_76cb9d9ed97c1d5f
+        10:55:53 carol@unimatch.test device.enrolled unimatch dev_970de37261628c0d
+        10:55:53 bob@unimatch.test device.enroll_refused unimatch 
+        10:56:55 local-admin device.revoked unimatch dev_970de37261628c0d
+        10:57:04 system gateway.started  gw-test-1
+        10:57:40 local-admin member.removed unimatch bob@unimatch.test
+  PASS  no device private keys in gateway or helper logs
+
+== Result: 86 passed, 0 failed  (log: /home/user/HCG-VPN/tests/acceptance/results/acceptance-20261127T105547Z.log)

@@ -1,0 +1,39 @@
+{
+  "contractVersion": "hcg.vpn.gateway/1",
+  "gatewayId": "gw-test-1",
+  "environment": "test",
+  "publicEndpoint": "198.51.100.1",
+  "managementListen": "0.0.0.0:7443",
+  "managementUrl": "https://198.51.100.1:7443",
+  "wireguard": {"mode": "userspace", "mtu": 1420},
+  "firewall": {"backend": "nftables", "allowOtherForwarding": false},
+  "authority": {"mode": "local-administration"},
+  "uem": {"mode": "not-configured"},
+  "hcgServer": {"name": "HCG Server (TEST)", "address": "10.20.0.10:7610", "fingerprint": "@HCG_SERVER_FINGERPRINT@"},
+  "resources": [
+    {"name": "hcg-server", "cidr": "10.20.0.10/32", "protocol": "tcp", "ports": [7610, 7620], "purpose": "hcg-server", "classification": "internal"},
+    {"name": "hcg-admin", "cidr": "10.20.0.20/32", "protocol": "tcp", "ports": [8443], "purpose": "service", "classification": "administrative"},
+    {"name": "hcg-mail", "cidr": "10.40.0.10/32", "protocol": "tcp", "ports": [993, 465], "purpose": "mail", "classification": "internal"},
+    {"name": "unimatch-dev", "cidr": "10.30.0.10/32", "protocol": "tcp", "ports": [80], "purpose": "service", "classification": "shared"}
+  ],
+  "workspaces": [
+    {
+      "id": "hcg-int", "name": "HCG Internal", "kind": "internal", "subnet": "10.60.0.0/24", "listenPort": 51820,
+      "dnsDomain": "int.hcg-vpn.internal", "allowPeerToPeer": false, "requireDeviceTrust": false, "nat": "masquerade",
+      "resources": ["hcg-server", "hcg-admin", "hcg-mail"],
+      "dnsRecords": [{"name": "hcg-server", "address": "10.20.0.10"}, {"name": "admin", "address": "10.20.0.20"}, {"name": "mail", "address": "10.40.0.10"}]
+    },
+    {
+      "id": "hcg-dev", "name": "HCG Development", "kind": "internal", "subnet": "10.61.0.0/24", "listenPort": 51821,
+      "dnsDomain": "dev.hcg-vpn.internal", "allowPeerToPeer": true, "requireDeviceTrust": false, "nat": "masquerade",
+      "resources": ["hcg-server", "unimatch-dev"],
+      "dnsRecords": [{"name": "hcg-server", "address": "10.20.0.10"}, {"name": "unimatch-app", "address": "10.30.0.10"}]
+    },
+    {
+      "id": "unimatch", "name": "Unimatch Collaborators", "kind": "collaborator", "subnet": "10.62.0.0/24", "listenPort": 51822,
+      "dnsDomain": "unimatch.hcg-vpn.internal", "allowPeerToPeer": false, "requireDeviceTrust": false, "nat": "masquerade",
+      "resources": ["unimatch-dev"],
+      "dnsRecords": [{"name": "app", "address": "10.30.0.10"}]
+    }
+  ]
+}

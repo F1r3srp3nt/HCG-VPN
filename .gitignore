@@ -1,0 +1,17 @@
+# Build output
+/build/
+/hcg-vpnd
+/hcg-vpn
+*.test
+# Never commit keys or runtime state
+*.key
+*.pem
+state.json
+credentials*.json
+/keys/
+# Swift
+.build/
+.swiftpm/
+# Acceptance logs: only the reference run is committed (see docs/ACCEPTANCE.md)
+/tests/acceptance/results/*.log
+!/tests/acceptance/results/reference-run.log

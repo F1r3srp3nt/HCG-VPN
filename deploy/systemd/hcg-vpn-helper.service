@@ -1,0 +1,19 @@
+# HCG VPN device helper for Linux clients (owns the tunnel; the CLI talks to it).
+[Unit]
+Description=HCG VPN client helper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/hcg-vpn helper --group hcg-vpn
+Restart=on-failure
+RuntimeDirectory=hcg-vpn
+RuntimeDirectoryMode=0755
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_CHOWN CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+ProtectHome=read-only
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+.build/
+.swiftpm/
+# Only the Linux compile-check pulls a dependency (swift-crypto); macOS builds
+# have none, so the resolution file is not kept.
+Package.resolved
