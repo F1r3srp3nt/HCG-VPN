@@ -6,7 +6,7 @@ HCG Server agent (`hcg-agent`, built from F1r3srp3nt/HCG-Server `ff08b00`) runs 
 service.
 
 Reference run: [`tests/acceptance/results/reference-run.log`](../tests/acceptance/results/reference-run.log) —
-**86 passed, 0 failed** (2026-11-27, Linux 6.18, Go 1.24.7, userspace WireGuard on gateway and devices).
+**86 passed, 0 failed** (2026-12-11, Linux 6.18, Go 1.24.7, userspace WireGuard on gateway and devices; three consecutive clean runs).
 
 ## Test network
 

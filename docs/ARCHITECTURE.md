@@ -44,7 +44,7 @@
 | --- | --- | --- |
 | `wg.Backend` | `Userspace` (embedded wireguard-go: Linux TUN, macOS utun), `Kernel` (Linux module + `wg`) | `wireguard.mode` |
 | `firewall.Backend` | `NFT` (atomic nftables transaction), `None` (TEST only; refused in production) | `firewall.backend` |
-| `identity.Authorizer` | `HCGConnect` (ES256/JWKS + ERP App Access), `LocalAdmin` (TEST only) | `authority.mode` |
+| `identity.Authorizer` | `HCGConnect` (one pinned issuer per environment, validated discovery and keys, ES256/RS256, ERP App Access), `LocalAdmin` (TEST only) | `authority.mode` |
 | `uem.DeviceTrust` | `NotConfigured`, `Static` (TEST), `Pending` (HCG UEM API slot) | `uem.mode` |
 | `netcfg` | Linux (`ip`, `resolvectl`), macOS (`ifconfig`, `route`, `/etc/resolver`) | build target |
 | Device key storage | protected files (Linux CLI), macOS Keychain (app) | platform |

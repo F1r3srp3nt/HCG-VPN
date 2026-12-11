@@ -40,6 +40,7 @@ const usage = `hcg-vpnd — HCG VPN gateway (` + version.Version + `)
 
   hcg-vpnd serve          run the gateway
   hcg-vpnd check-config   validate gateway.json and print the isolation firewall
+  hcg-vpnd check-issuer   validate the pinned HCG Connect issuer's discovery and keys (network)
   hcg-vpnd init           create keys and print the management identity
   hcg-vpnd admin ...      administer the local gateway:
       workspaces | devices <ws> | invite <ws> <subject> [--ttl MIN]
@@ -93,6 +94,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "check-config":
 		err = checkConfig(os.Args[2:])
+	case "check-issuer":
+		err = checkIssuer(os.Args[2:])
 	case "init":
 		err = initCmd(os.Args[2:])
 	case "admin":
@@ -119,6 +122,13 @@ func checkConfig(args []string) error {
 	if err != nil {
 		return err
 	}
+	if cfg.Authority.Mode == model.AuthorityHCGConnect {
+		cc, err := identity.ParseConnectConfig(cfg.Authority.HCGConnect, cfg.Environment == model.EnvProduction)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("# HCG Connect issuer pinned: %s (%s); verify it live with: hcg-vpnd check-issuer\n", cc.Issuer, identity.MigrationContract)
+	}
 	fmt.Printf("# %s: valid (%s, environment %s, %d workspaces)\n", g.config, cfg.GatewayID, cfg.Environment, len(cfg.Workspaces))
 	fmt.Print(firewall.Render(firewall.Input{Config: cfg}))
 	return nil
@@ -138,6 +148,32 @@ func open(g *globals) (model.Config, *secretfile.Dir, *mgmt.Keys, error) {
 	}
 	keys, err := mgmt.LoadOrCreateKeys(sec, cfg)
 	return cfg, sec, keys, err
+}
+
+// checkIssuer validates the pinned HCG Connect issuer's discovery document
+// and key set over the network, exactly as the gateway will.
+func checkIssuer(args []string) error {
+	fs := flag.NewFlagSet("check-issuer", flag.ExitOnError)
+	g := flags(fs)
+	parse(fs, args)
+	cfg, err := model.Load(g.config)
+	if err != nil {
+		return err
+	}
+	if cfg.Authority.Mode != model.AuthorityHCGConnect {
+		return fmt.Errorf("authority is %q; no HCG Connect issuer is configured", cfg.Authority.Mode)
+	}
+	cc, err := identity.ParseConnectConfig(cfg.Authority.HCGConnect, cfg.Environment == model.EnvProduction)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := identity.NewHCGConnect(cc, nil, nil).Qualify(ctx); err != nil {
+		return fmt.Errorf("issuer %s is NOT trusted: %w", cc.Issuer, err)
+	}
+	fmt.Printf("issuer %s: discovery and signing keys valid under %s (environment %s)\n", cc.Issuer, identity.MigrationContract, cfg.Environment)
+	return nil
 }
 
 func initCmd(args []string) error {
@@ -188,11 +224,21 @@ func serve(args []string) error {
 	case model.AuthorityLocal:
 		auth = identity.NewLocalAdmin(keys.AdminToken)
 	case model.AuthorityHCGConnect:
-		cc, err := identity.ParseConnectConfig(cfg.Authority.HCGConnect)
+		cc, err := identity.ParseConnectConfig(cfg.Authority.HCGConnect, cfg.Environment == model.EnvProduction)
 		if err != nil {
 			return err
 		}
-		auth = identity.NewHCGConnect(cc, nil, nil)
+		hc := identity.NewHCGConnect(cc, nil, nil)
+		// Tunnels do not depend on HCG Connect, so the gateway starts even when
+		// the issuer cannot be validated; every token is refused until it can.
+		qctx, qcancel := context.WithTimeout(context.Background(), 15*time.Second)
+		if err := hc.Qualify(qctx); err != nil {
+			logger.Printf("WARNING: HCG Connect issuer %s is not trusted yet (%v); sign-ins and administration through HCG Connect are refused until it validates", cc.Issuer, err)
+		} else {
+			logger.Printf("HCG Connect issuer %s validated (%s)", cc.Issuer, identity.MigrationContract)
+		}
+		qcancel()
+		auth = hc
 	}
 	trust, err := uem.New(cfg.UEM)
 	if err != nil {

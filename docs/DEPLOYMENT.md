@@ -94,7 +94,7 @@ test it on the TEST VM before relying on it.
 | Inbound | TCP 7443 | Management API: enrollment and admin | Internet for enrollment, or restrict to known networks and enroll through them; admin calls normally use `127.0.0.1` |
 | Inbound | TCP 22 | SSH administration | Administrators' addresses only |
 | Outbound | to each granted resource (e.g. HCG Server TCP 7610/7620) | forwarded device traffic | — |
-| Outbound | TCP 443 to HCG Connect (`*.supabase.co`) and `beta.hakmicapitalgroup.com` | token keys and ERP permission checks (production) | — |
+| Outbound | TCP 443 to the pinned HCG Connect issuer's host (from the migration contract) and the ERP API origin (`beta.hakmicapitalgroup.com`) | issuer discovery, signing keys and ERP permission checks (HCG Connect authority only) | — |
 
 Everything else inbound can be dropped. HCG VPN installs its own nftables table `inet hcg_vpn`; it only matches
 HCG VPN interfaces, except that with `allowOtherForwarding: false` (default, for dedicated gateways) **all forwarding
@@ -152,13 +152,16 @@ Prerequisites, all of which need the owner:
 
 1. **Explicit approval** to deploy, recorded in `productionApproval` (`approvedBy`, `approvedAt`, `reference`).
 2. **HCG Connect registration** for product `hcg.vpn` and its feature keys, trusted app clients, and an HCG
-   organisation ID for each workspace ([HCG-CONNECT-VPN-REGISTRATION.md](HCG-CONNECT-VPN-REGISTRATION.md)).
-   Production refuses the local administrator token.
+   organisation ID for each workspace ([HCG-CONNECT-VPN-REGISTRATION.md](HCG-CONNECT-VPN-REGISTRATION.md)), made
+   by the Owner through HCG Connect against the **post-migration issuer**. The production issuer is published in
+   `hcg.migration.contract` 1.1.0; pin it in `authority.hcgConnect.issuer` and confirm with
+   `hcg-vpnd check-issuer`. HCG VPN has no default issuer and refuses the pre-migration one. Production refuses the
+   local administrator token.
 3. A DNS name for `publicEndpoint`/`managementUrl` and the host's firewall per section 3.
 4. A successful run of the acceptance suite on the release being deployed, and a TEST VM trial of kernel mode.
 
 `deploy/production/gateway.production.example.json` is a starting point; it is **refused by `check-config`** until
-the approval and HCG Connect values are filled in.
+the approval, the pinned issuer and the other HCG Connect values are filled in.
 
 ## 7. Operating costs (estimates — verify current prices)
 

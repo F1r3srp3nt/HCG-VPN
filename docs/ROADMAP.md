@@ -13,8 +13,9 @@
    target; verify Keychain storage, TLS pinning, helper install, utun creation, routes and `/etc/resolver` split DNS
    against the TEST gateway.
 2. Exercise the kernel WireGuard backend on a TEST VM.
-3. HCG Connect registration (product `hcg.vpn`, feature keys, organisations, macOS client ID); then PKCE sign-in in
-   the app and enrollment with a token.
+3. After `hcg.migration.contract` 1.1.0 publishes the production issuer: HCG Connect registration by the Owner
+   (product `hcg.vpn`, feature keys, organisations, macOS client ID); pin the issuer, run `hcg-vpnd check-issuer`;
+   then PKCE sign-in in the app (same pinned-issuer rules) and enrollment with a token.
 4. Owner approval before any production gateway.
 
 ## Platform entitlements and distribution (to verify with HCG's Apple Developer account)

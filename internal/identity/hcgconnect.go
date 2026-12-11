@@ -3,15 +3,12 @@ package identity
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -23,14 +20,14 @@ import (
 )
 
 // ConnectContract is the version of the hcgConnect configuration block.
-const ConnectContract = "hcg.vpn.connect/1"
+// Version 2 pins one issuer per environment and has no issuer defaults
+// (hcg.migration.contract §3); version 1 (with defaults) is refused.
+const ConnectContract = "hcg.vpn.connect/2"
 
-// Endpoint defaults, the same values HCG Server uses (HCG-Server
-// internal/hcgconnect/config.go). They are public endpoints of HCG's
-// identity server and website, not credentials.
+// The website/API origin is unchanged by the identity migration
+// (hcg.migration.contract §2 and §5.4), so it remains a default. The issuer
+// has no default: it must be pinned per environment from the contract.
 const (
-	DefaultIssuer           = "https://qggdyzoydveafkmjgkpq.supabase.co/auth/v1"
-	DefaultJWKSEndpoint     = "https://qggdyzoydveafkmjgkpq.supabase.co/auth/v1/.well-known/jwks.json"
 	DefaultAPIBaseURL       = "https://beta.hakmicapitalgroup.com"
 	DefaultEcosystemAPIPath = "/api/public/ecosystem/v1"
 )
@@ -49,13 +46,18 @@ type FeatureRef struct {
 
 // ConnectConfig is authority.hcgConnect in gateway.json. No secrets.
 type ConnectConfig struct {
-	ContractVersion  string                `json:"contractVersion"`
-	Issuer           string                `json:"issuer,omitempty"`
-	JWKSEndpoint     string                `json:"jwksEndpoint,omitempty"`
+	ContractVersion string `json:"contractVersion"`
+	// Issuer is the one HCG Connect issuer this gateway trusts, copied from
+	// the HCG migration contract for this environment. Required; never taken
+	// from a token, a request or a discovery document. Signing keys come only
+	// from this issuer's validated discovery document.
+	Issuer           string                `json:"issuer"`
 	APIBaseURL       string                `json:"apiBaseUrl,omitempty"`
 	EcosystemAPIPath string                `json:"ecosystemApiPath,omitempty"`
 	TrustedClients   []TrustedClient       `json:"trustedClients,omitempty"`
 	Permissions      map[string]FeatureRef `json:"permissions,omitempty"`
+
+	production bool
 }
 
 var (
@@ -64,8 +66,9 @@ var (
 	keyRe  = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,100}$`)
 )
 
-// ParseConnectConfig reads and validates the configuration block.
-func ParseConnectConfig(raw json.RawMessage) (ConnectConfig, error) {
+// ParseConnectConfig reads and validates the configuration block. production
+// applies the production issuer rules (https, never the pre-migration issuer).
+func ParseConnectConfig(raw json.RawMessage, production bool) (ConnectConfig, error) {
 	var c ConnectConfig
 	if len(raw) == 0 {
 		return c, errors.New("authority.hcgConnect is missing")
@@ -73,32 +76,29 @@ func ParseConnectConfig(raw json.RawMessage) (ConnectConfig, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
-		return c, fmt.Errorf("authority.hcgConnect: %w", err)
+		return c, fmt.Errorf("authority.hcgConnect: %w (issuer signing keys are taken only from the pinned issuer's discovery; jwksEndpoint is not a setting)", err)
 	}
-	if c.Issuer == "" {
-		c.Issuer = DefaultIssuer
+	if c.ContractVersion != ConnectContract {
+		return c, fmt.Errorf("authority.hcgConnect.contractVersion must be %q (one pinned issuer per environment, %s)", ConnectContract, MigrationContract)
 	}
-	if c.JWKSEndpoint == "" {
-		c.JWKSEndpoint = DefaultJWKSEndpoint
+	iss, err := ParseIssuer(c.Issuer, production)
+	if err != nil {
+		return c, fmt.Errorf("authority.hcgConnect.issuer: %w", err)
 	}
+	c.Issuer = iss
+	c.production = production
 	if c.APIBaseURL == "" {
 		c.APIBaseURL = DefaultAPIBaseURL
 	}
 	if c.EcosystemAPIPath == "" {
 		c.EcosystemAPIPath = DefaultEcosystemAPIPath
 	}
-	if c.ContractVersion != ConnectContract {
-		return c, fmt.Errorf("authority.hcgConnect.contractVersion must be %q", ConnectContract)
+	u, err := url.Parse(c.APIBaseURL)
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && !isLoopbackHTTP(u)) || (production && u.Scheme != "https") {
+		return c, errors.New("authority.hcgConnect.apiBaseUrl must be an https URL")
 	}
-	for name, v := range map[string]string{"issuer": c.Issuer, "jwksEndpoint": c.JWKSEndpoint, "apiBaseUrl": c.APIBaseURL} {
-		u, err := url.Parse(v)
-		if err != nil || u.Host == "" || u.User != nil {
-			return c, fmt.Errorf("%s is not a valid URL", name)
-		}
-		local := u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost"
-		if u.Scheme != "https" && !(u.Scheme == "http" && local) {
-			return c, fmt.Errorf("%s must use https", name)
-		}
+	if !strings.HasPrefix(c.EcosystemAPIPath, "/") {
+		return c, errors.New("authority.hcgConnect.ecosystemApiPath must start with /")
 	}
 	for _, tc := range c.TrustedClients {
 		if !uuidRe.MatchString(tc.ClientID) || !appRe.MatchString(tc.App) {
@@ -127,7 +127,7 @@ type HCGConnect struct {
 	now  func() time.Time
 
 	mu        sync.Mutex
-	keys      map[string]*ecdsa.PublicKey
+	keys      map[string]verifyKey
 	fetchedAt time.Time
 	cache     map[string]cacheEntry
 }
@@ -162,46 +162,22 @@ func (*HCGConnect) Mode() string { return model.AuthorityHCGConnect }
 // EnrollmentNeedsToken implements Authorizer.
 func (*HCGConnect) EnrollmentNeedsToken() bool { return true }
 
+// Issuer is the pinned issuer.
+func (h *HCGConnect) Issuer() string { return h.cfg.Issuer }
+
 func b64(s string) ([]byte, error) {
 	return base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
 }
 
-func (h *HCGConnect) fetchKeys(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.cfg.JWKSEndpoint, nil)
+// Qualify validates the pinned issuer's discovery and key set now and caches
+// the keys. A failure denies every token until a later validation succeeds.
+func (h *HCGConnect) Qualify(ctx context.Context) error {
+	keys, err := TrustedKeys(ctx, h.http, h.cfg.Issuer, h.cfg.production)
 	if err != nil {
+		h.mu.Lock()
+		h.keys = nil
+		h.mu.Unlock()
 		return err
-	}
-	resp, err := h.http.Do(req)
-	if err != nil {
-		return deny(http.StatusServiceUnavailable, "hcg_unavailable", "HCG Connect signing keys could not be fetched")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return deny(http.StatusServiceUnavailable, "hcg_unavailable", fmt.Sprintf("HCG Connect signing keys could not be fetched (HTTP %d)", resp.StatusCode))
-	}
-	var set struct {
-		Keys []struct {
-			Kty, Crv, X, Y, Kid, Alg, Use string
-		} `json:"keys"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&set); err != nil {
-		return deny(http.StatusServiceUnavailable, "hcg_unavailable", "HCG Connect signing keys are not valid JSON")
-	}
-	keys := map[string]*ecdsa.PublicKey{}
-	for _, k := range set.Keys {
-		if k.Kty != "EC" || k.Crv != "P-256" || (k.Alg != "" && k.Alg != "ES256") || (k.Use != "" && k.Use != "sig") {
-			continue
-		}
-		x, e1 := b64(k.X)
-		y, e2 := b64(k.Y)
-		if e1 != nil || e2 != nil || len(x) != 32 || len(y) != 32 {
-			continue
-		}
-		pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}
-		if !pub.Curve.IsOnCurve(pub.X, pub.Y) { //nolint:staticcheck // validating untrusted key material
-			continue
-		}
-		keys[k.Kid] = pub
 	}
 	h.mu.Lock()
 	h.keys, h.fetchedAt = keys, h.now()
@@ -209,7 +185,7 @@ func (h *HCGConnect) fetchKeys(ctx context.Context) error {
 	return nil
 }
 
-func (h *HCGConnect) key(ctx context.Context, kid string) (*ecdsa.PublicKey, error) {
+func (h *HCGConnect) key(ctx context.Context, kid string) (verifyKey, error) {
 	h.mu.Lock()
 	k, ok := h.keys[kid]
 	fresh := h.keys != nil && h.now().Sub(h.fetchedAt) < JWKSCacheTTL
@@ -217,20 +193,23 @@ func (h *HCGConnect) key(ctx context.Context, kid string) (*ecdsa.PublicKey, err
 	if ok && fresh {
 		return k, nil
 	}
-	if err := h.fetchKeys(ctx); err != nil {
-		return nil, err
+	// Unknown kid or stale cache: validate discovery and keys again.
+	if err := h.Qualify(ctx); err != nil {
+		return verifyKey{}, deny(http.StatusServiceUnavailable, "hcg_unavailable", "the pinned HCG Connect issuer could not be validated: "+err.Error())
 	}
 	h.mu.Lock()
 	k, ok = h.keys[kid]
 	h.mu.Unlock()
 	if !ok {
-		return nil, deny(http.StatusUnauthorized, "unauthorized", "the token was not signed by a current HCG Connect key")
+		return verifyKey{}, deny(http.StatusUnauthorized, "unauthorized", "the token was not signed by a current key of the pinned HCG Connect issuer")
 	}
 	return k, nil
 }
 
-// Authenticate verifies an HCG Connect access token (ES256, issuer, audience
-// "authenticated", expiry, trusted client).
+// Authenticate verifies an HCG Connect access token: signature (ES256/RS256,
+// by kid, keys from the pinned issuer's validated discovery), iss equal to
+// the pinned issuer, aud "authenticated", account UUID subject, expiry,
+// role (when present) "authenticated", and client_id of a trusted app.
 func (h *HCGConnect) Authenticate(ctx context.Context, token string) (Principal, error) {
 	bad := func(msg string) (Principal, error) {
 		return Principal{}, deny(http.StatusUnauthorized, "unauthorized", msg)
@@ -250,11 +229,11 @@ func (h *HCGConnect) Authenticate(ctx context.Context, token string) (Principal,
 		return bad("the HCG Connect token is malformed")
 	}
 	var hdr struct{ Alg, Kid string }
-	if json.Unmarshal(hb, &hdr) != nil || hdr.Alg != "ES256" {
-		return bad("the HCG Connect token must be signed with ES256")
+	if json.Unmarshal(hb, &hdr) != nil || (hdr.Alg != "ES256" && hdr.Alg != "RS256") {
+		return bad("the HCG Connect token must be signed with ES256 or RS256")
 	}
 	sig, err := b64(parts[2])
-	if err != nil || len(sig) != 64 {
+	if err != nil {
 		return bad("the HCG Connect token signature is malformed")
 	}
 	pub, err := h.key(ctx, hdr.Kid)
@@ -262,7 +241,7 @@ func (h *HCGConnect) Authenticate(ctx context.Context, token string) (Principal,
 		return Principal{}, err
 	}
 	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	if !ecdsa.Verify(pub, digest[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
+	if !pub.verify(hdr.Alg, digest[:], sig) {
 		return bad("the HCG Connect token signature is not valid")
 	}
 	pb, err := b64(parts[1])
@@ -275,7 +254,7 @@ func (h *HCGConnect) Authenticate(ctx context.Context, token string) (Principal,
 		Aud      json.RawMessage `json:"aud"`
 		Exp      *float64        `json:"exp"`
 		Nbf      *float64        `json:"nbf"`
-		Role     string          `json:"role"`
+		Role     *string         `json:"role"`
 		ClientID string          `json:"client_id"`
 		Email    string          `json:"email"`
 	}
@@ -286,8 +265,8 @@ func (h *HCGConnect) Authenticate(ctx context.Context, token string) (Principal,
 	const leeway = 60 * time.Second
 	switch {
 	case c.Iss != h.cfg.Issuer:
-		return bad("the token was not issued by HCG Connect")
-	case !audience(c.Aud, "authenticated") || c.Role != "authenticated":
+		return bad("the token was not issued by the pinned HCG Connect issuer")
+	case !audience(c.Aud, "authenticated") || (c.Role != nil && *c.Role != "authenticated"):
 		return bad("the token is not an HCG Connect user access token")
 	case !uuidRe.MatchString(c.Sub):
 		return bad("the token has no valid account subject")

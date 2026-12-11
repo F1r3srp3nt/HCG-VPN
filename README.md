@@ -32,8 +32,10 @@ services — first of all **HCG Server** — through isolated, per-organization 
 - **Immediate revocation** of a device or a whole collaborator, persisted across restarts.
 - **Health and diagnostics.** Gateway health (interfaces, firewall, forwarding, DNS, HCG Server identity), client
   diagnostics (handshake, split routing, DNS, management identity, HCG Server identity), audit log.
-- **Central identity.** Production uses HCG Connect (ES256 tokens + ERP App Access, same model as HCG Server) — no
-  separate identity authority. HCG UEM device trust plugs in when its API exists.
+- **Central identity.** Production uses HCG Connect tokens and ERP App Access — no separate identity authority. One
+  issuer is pinned per environment and its discovery is validated before any token is accepted
+  (`hcg.migration.contract@1.0.4`); there is no default issuer and the pre-migration one is refused. HCG UEM device
+  trust plugs in when its API exists.
 - **HCG Server connectivity.** Devices reach HCG Server's device API through the tunnel and verify its pinned
   identity; the gateway monitors it. HCG Server is not modified.
 - **HCG Mail (optional).** A read-only status file tells HCG Mail whether an approved mail route is active. TLS is

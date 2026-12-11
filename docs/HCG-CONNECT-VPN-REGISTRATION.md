@@ -1,19 +1,54 @@
 # HCG VPN — central HCG registration requirements
 
 **For the HCG owner. Nothing here is registered, issued or invented.** HCG VPN reuses central HCG Connect identity
-and ERP App Access exactly like HCG Server does (`docs/HCG-CONNECT-SERVER-REGISTRATION.md` in HCG-Server). It never
-establishes its own identity authority. Until the items below exist, production gateways cannot start and the TEST
-environment uses a clearly labelled local administrator token.
+and ERP App Access; it never establishes its own issuer, user store or client configuration. It follows the HCG
+identity migration contract **`hcg.migration.contract@1.0.4`** (F1r3srp3nt/HCG-Migration, branch
+`claude/hcg-lovable-migration-xxtd28`, `docs/migration/contract/v1/`, read at commit `adc1cbd`). Until the items
+below exist, production gateways cannot start and the TEST environment uses a clearly labelled local administrator
+token.
+
+## Issuer: pinned per environment, no defaults
+
+HCG's identity backend is being migrated and the token issuer changes at cutover. Therefore:
+
+- **HCG VPN has no built-in issuer.** `authority.hcgConnect.issuer` must be set explicitly for each environment,
+  copied from the migration contract. It is never taken from a token, a request or a discovery document.
+- **The pre-migration issuer is refused in every environment** (contract §3.4: never for a new production
+  configuration; after cutover, by nothing). HCG VPN's registration is made against the post-migration issuer only.
+- **Production issuer: pending.** The contract publishes it in version **1.1.0** after qualification. Until then a
+  production gateway cannot be configured (its `issuer` is empty and `check-config` refuses it).
+- **TEST** may pin the contract's staging issuer (`https://pkpbtkucqecpuphcwouz.supabase.co/auth/v1`, synthetic data
+  only) with **staging** clients; staging and production never share clients or tokens (contract §2, §4.2).
+- **Discovery is validated against the pinned issuer before any token is accepted** (contract §3.2; a Go port of the
+  website's `trusted-issuer.server.ts`):
+  - `issuer` equals the pinned value exactly; `authorization_endpoint`, `token_endpoint` and `jwks_uri` are
+    `<issuer>/oauth/authorize`, `<issuer>/oauth/token`, `<issuer>/.well-known/jwks.json` (and `userinfo_endpoint`,
+    `registration_endpoint` at their paths when present);
+  - PKCE `S256`, grants `authorization_code` and `refresh_token`, scope `openid`, asymmetric ID-token algorithms;
+  - the key set holds only public EC P-256 / RSA (≥ 2048-bit) signing keys with unique `kid`, no private or
+    symmetric material; at most 20 keys;
+  - https only (loopback http only outside production); redirects are not followed;
+  - **production:** dynamic client registration must be off (no `registration_endpoint`).
+
+  Anything else fails closed: the gateway keeps its tunnels running, but refuses every HCG Connect sign-in and
+  administration call until the issuer validates. Keys are re-validated with discovery every 10 minutes or on an
+  unknown `kid`. Check it any time with `hcg-vpnd check-issuer`.
+- **Access tokens** must carry `iss` = the pinned issuer, `aud` containing `authenticated`, an account-UUID `sub`,
+  a trusted `client_id`, an unexpired `exp`, and — when present — `role` = `authenticated`; signatures ES256 or
+  RS256 by `kid`. The user's token is forwarded unchanged to ERP App Access; HCG VPN never substitutes its own
+  identity (contract §4.8).
 
 ## What HCG VPN is in HCG Connect's terms
 
-- The **gateway is a resource server.** It verifies HCG Connect access tokens (ES256 via JWKS, issuer, audience
-  `authenticated`, expiry, and `client_id` ∈ trusted clients) and asks ERP App Access
+- The **gateway is a resource server.** It verifies HCG Connect access tokens against the pinned issuer (above) and
+  asks ERP App Access
   (`POST {apiBaseUrl}/api/public/ecosystem/v1/check` with the caller's own token, `org_id`, `product_id`,
   `feature_key`) for every permission. Anything other than an explicit `allowed: true` denies; outages deny and are
   never cached; allows are cached ≤ 60 s.
-- The **HCG VPN apps are public PKCE clients** (macOS app now; Windows/iOS later). Each needs its own client ID from
-  the app registration template. No client secret is ever embedded.
+- The **HCG VPN apps are public PKCE clients** (macOS app now; Windows/iOS later): `token_endpoint_auth_method:
+  none`, PKCE **S256 only**, scopes `openid profile email`, exact callbacks. Each client is registered **only by the
+  Owner through HCG Connect (ERP › HCG Connect)** against the post-migration issuer — never by dynamic registration
+  and never by HCG VPN itself. No client secret is ever embedded.
 
 ## Requests
 
@@ -61,7 +96,8 @@ authorized organization. A workspace without `orgId` denies every permission.
 "authority": {
   "mode": "hcg-connect",
   "hcgConnect": {
-    "contractVersion": "hcg.vpn.connect/1",
+    "contractVersion": "hcg.vpn.connect/2",
+    "issuer": "<the issuer hcg.migration.contract 1.1.0 publishes for production>",
     "trustedClients": [{"clientId": "<issued UUID>", "app": "hcg.vpn"}],
     "permissions": {
       "vpn.connect": {"productId": "hcg.vpn", "featureKey": "vpn.connect"},
@@ -73,8 +109,20 @@ authorized organization. A workspace without `orgId` denies every permission.
 }
 ```
 
-Issuer, JWKS and API base default to the same verified HCG endpoints HCG Server uses. The macOS app's HCG Connect
-sign-in (system browser + PKCE) is **not implemented** until a client ID exists.
+There is no `jwksEndpoint` setting: signing keys come only from the pinned issuer's validated discovery. The ERP API
+origin (`apiBaseUrl`) defaults to `https://beta.hakmicapitalgroup.com`, which the contract keeps unchanged across the
+cutover; TEST against staging sets it to `https://migration.hakmicapitalgroup.com`. Then:
+
+```bash
+sudo hcg-vpnd check-config --config /etc/hcg-vpn/gateway.json
+```
+
+```bash
+sudo hcg-vpnd check-issuer --config /etc/hcg-vpn/gateway.json
+```
+
+The macOS app's HCG Connect sign-in (system browser + PKCE) is **not implemented** until a client ID exists; when it
+is, it pins the same one issuer per environment and validates discovery by the same rules.
 
 ## HCG UEM (device trust)
 

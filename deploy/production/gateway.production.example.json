@@ -10,7 +10,8 @@
   "authority": {
     "mode": "hcg-connect",
     "hcgConnect": {
-      "contractVersion": "hcg.vpn.connect/1",
+      "contractVersion": "hcg.vpn.connect/2",
+      "issuer": "",
       "trustedClients": [],
       "permissions": {}
     }

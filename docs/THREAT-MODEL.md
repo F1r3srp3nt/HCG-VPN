@@ -46,6 +46,7 @@
 | T18 | Gateway restart drops isolation | Firewall table persists across process restarts and is re-applied before peers on start; self-heals within 30 s if removed | acceptance §8, §11 |
 | T19 | Local process drives the helper | Socket mode 0660, group `admin`/`hcg-vpn`; helper verifies every profile; cannot widen routes beyond the signed profile | design |
 | T20 | Mail interception via VPN | HCG VPN never proxies or terminates TLS; certificate validation unchanged | acceptance §7 |
+| T21 | Token issuer substitution (a forged or wrong issuer, moved endpoints, injected or private keys, the pre-migration issuer after cutover) | One issuer pinned per environment, no defaults; discovery validated against it (exact issuer and endpoint paths, S256, asymmetric public keys only, no redirects, no dynamic registration in production); pre-migration issuer always refused; any failure refuses all HCG Connect tokens while tunnels keep running (`hcg.migration.contract@1.0.4` §3) | unit tests |
 
 ## Privacy
 

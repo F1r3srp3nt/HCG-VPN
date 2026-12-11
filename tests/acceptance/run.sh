@@ -119,9 +119,9 @@ mkdir -p "$T/www-admin" "$T/www-uni" "$T/www-other" "$T/hcgserver" "$T/mail"
 echo "HCG ADMIN CONSOLE (TEST)" > "$T/www-admin/index.html"
 echo "UNIMATCH DEV APP (TEST)" > "$T/www-uni/index.html"
 echo "UNGRANTED PORT (TEST)" > "$T/www-other/index.html"
-ip netns exec hv-svc python3 -m http.server 8443 --bind 10.20.0.20 --directory "$T/www-admin" >/dev/null 2>&1 & PIDS+=($!)
-ip netns exec hv-svc python3 -m http.server 8080 --bind 10.20.0.10 --directory "$T/www-other" >/dev/null 2>&1 & PIDS+=($!)
-ip netns exec hv-uni python3 -m http.server 80 --bind 10.30.0.10 --directory "$T/www-uni" >/dev/null 2>&1 & PIDS+=($!)
+ip netns exec hv-svc python3 -m http.server 8443 --bind 10.20.0.20 --directory "$T/www-admin" >"$T/svc-admin.log" 2>&1 & PIDS+=($!)
+ip netns exec hv-svc python3 -m http.server 8080 --bind 10.20.0.10 --directory "$T/www-other" >"$T/svc-other.log" 2>&1 & PIDS+=($!)
+ip netns exec hv-uni python3 -m http.server 80 --bind 10.30.0.10 --directory "$T/www-uni" >"$T/svc-uni.log" 2>&1 & PIDS+=($!)
 # Mail TLS endpoint with a TEST CA (certificate validation stays on).
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=HCG VPN TEST mail CA" \
   -keyout "$T/mail/ca.key" -out "$T/mail/ca.pem" >/dev/null 2>&1
@@ -142,6 +142,12 @@ while True:
     c, _ = s.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
 PY
 ip netns exec hv-mail python3 "$T/mail/server.py" "$T/mail/leaf.pem" "$T/mail/leaf.key" >/dev/null 2>&1 & PIDS+=($!)
+# Wait until every test service listens, so a slow start is reported here and never mistaken for a tunnel failure.
+for svc in hv-svc:10.20.0.20:8443 hv-svc:10.20.0.10:8080 hv-uni:10.30.0.10:80 hv-mail:10.40.0.10:993; do
+  IFS=: read -r ns host port <<<"$svc"
+  wait_for 20 in_ns "$ns" nc -z "$host" "$port" || { echo "test service $host:$port did not start"; exit 1; }
+done
+echo "test services listening"
 # Real HCG Server agent, device API on 10.20.0.10:7610 (development credential store, TEST data dir).
 # HCG Server listens beyond loopback only with an explicit "lan" exposure setting; here its "LAN" is the
 # private service network behind the VPN gateway, which is exactly the intended deployment.
